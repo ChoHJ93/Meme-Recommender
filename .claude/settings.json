@@ -1,0 +1,18 @@
+{
+  "extraKnownMarketplaces": {
+    "cursor-plugins": {
+      "source": { "source": "github", "repo": "cursor/plugins" }
+    },
+    "attention-span": {
+      "source": { "source": "github", "repo": "alexgreensh/attention-span" }
+    },
+    "karpathy-skills": {
+      "source": { "source": "github", "repo": "multica-ai/andrej-karpathy-skills" }
+    }
+  },
+  "enabledPlugins": {
+    "pstack@cursor-plugins": true,
+    "attention-span@attention-span": true,
+    "andrej-karpathy-skills@karpathy-skills": true
+  }
+}
