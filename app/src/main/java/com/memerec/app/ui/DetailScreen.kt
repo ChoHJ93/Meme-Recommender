@@ -51,7 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private fun sourceLabel(source: Int) = when (source) {
+internal fun sourceLabel(source: Int) = when (source) {
     TagSource.USER -> "직접"
     TagSource.AI -> "AI"
     TagSource.DICTIONARY -> "상황"

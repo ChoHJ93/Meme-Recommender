@@ -1,7 +1,8 @@
 package com.memerec.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,12 +34,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.memerec.app.App
+import com.memerec.app.data.ImageFiles
 import com.memerec.app.data.ImageRow
+import com.memerec.app.data.TagLink
 import com.memerec.matching.ImageHash
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -47,17 +51,30 @@ import kotlinx.coroutines.withContext
 
 private class SimilarItem(val image: ImageRow, val tagCount: Int)
 
+/** What a long press shows: the original's pixel size (null if unreadable) and its tags. */
+private class SimilarInfo(val image: ImageRow, val size: Pair<Int, Int>?, val tags: List<TagLink>)
+
 /**
  * Shows memes that look alike in groups. Nothing is removed automatically:
  * the user picks which one to keep, and the tags of the others move onto it.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun SimilarScreen(app: App, onBack: () -> Unit) {
     val version by app.dataVersion.collectAsStateWithLifecycle()
     var groups by remember { mutableStateOf<List<List<SimilarItem>>?>(null) }
     var picked by remember { mutableStateOf<Pair<SimilarItem, List<SimilarItem>>?>(null) }
+    var info by remember { mutableStateOf<SimilarInfo?>(null) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    fun showInfo(image: ImageRow) {
+        scope.launch {
+            info = withContext(Dispatchers.IO) {
+                SimilarInfo(image, ImageFiles.dimensions(context, image), app.db.tagsFor(image.id))
+            }
+        }
+    }
 
     LaunchedEffect(version) {
         groups = withContext(Dispatchers.IO) {
@@ -97,7 +114,8 @@ fun SimilarScreen(app: App, onBack: () -> Unit) {
         ) {
             item {
                 Text(
-                    "서로 비슷해 보이는 짤을 묶었습니다. 짤을 누르면 그 짤만 남기거나 그 짤만 지울 수 있습니다. " +
+                    "서로 비슷해 보이는 짤을 묶었습니다. 짤을 누르면 그 짤만 남기거나 그 짤만 지울 수 있고, " +
+                        "길게 누르면 해상도와 태그를 볼 수 있습니다. " +
                         "자막만 다른 짤도 묶일 수 있으니 확인하고 정리하세요. 폴더의 원본 파일은 건드리지 않습니다.",
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -111,7 +129,10 @@ fun SimilarScreen(app: App, onBack: () -> Unit) {
                     ) {
                         group.forEach { item ->
                             Column(
-                                Modifier.clickable { picked = item to group.filter { it !== item } },
+                                Modifier.combinedClickable(
+                                    onClick = { picked = item to group.filter { it !== item } },
+                                    onLongClick = { showInfo(item.image) },
+                                ),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 AsyncImage(
@@ -130,6 +151,23 @@ fun SimilarScreen(app: App, onBack: () -> Unit) {
                 }
             }
         }
+    }
+
+    info?.let { shown ->
+        AlertDialog(
+            onDismissRequest = { info = null },
+            title = { Text(shown.image.name.ifEmpty { "짤" }) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("해상도: " + (shown.size?.let { "${it.first} × ${it.second}" } ?: "알 수 없음"))
+                    Text(
+                        if (shown.tags.isEmpty()) "태그: 없음"
+                        else "태그: " + shown.tags.joinToString(", ") { "${it.name}(${sourceLabel(it.source)})" }
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { info = null }) { Text("닫기") } },
+        )
     }
 
     picked?.let { (item, others) ->

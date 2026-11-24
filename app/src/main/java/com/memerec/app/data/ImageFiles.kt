@@ -50,6 +50,13 @@ object ImageFiles {
         }
     }
 
+    /** Width and height of the original in pixels, read from the file header only. Null if it cannot be read. */
+    fun dimensions(context: Context, image: ImageRow): Pair<Int, Int>? = runCatching {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        open(context, image).use { BitmapFactory.decodeStream(it, null, options) }
+        if (options.outWidth > 0 && options.outHeight > 0) options.outWidth to options.outHeight else null
+    }.getOrNull()
+
     fun writeThumb(context: Context, image: ImageRow): String {
         val bitmap = decode(context, image, 320)
         val file = File(thumbsDir(context), "${image.id}.jpg")
