@@ -89,7 +89,10 @@ fun DetailScreen(app: App, imageId: Long, onBack: () -> Unit) {
         val name = newTag.trim()
         if (name.isEmpty()) return
         newTag = ""
-        change { app.db.addTag(imageId, name, TagSource.USER) }
+        change {
+            // A tag typed by hand also becomes a one-tap choice on the quick tagging screen.
+            if (app.db.addTag(imageId, name, TagSource.USER)) app.db.addQuickTag(name)
+        }
     }
 
     Scaffold(

@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,7 +46,6 @@ import com.memerec.app.App
 import com.memerec.app.data.ImageRow
 import com.memerec.app.data.TagLink
 import com.memerec.app.data.TagSource
-import com.memerec.matching.SituationDictionary
 import com.memerec.matching.TextNormalizer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Goes through the memes the user has not tagged by hand, one at a time.
- * Tags are added with one tap from the user's most used tags and the built-in situations.
+ * Tags are added with one tap from a list of choices the user can edit.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -66,6 +66,7 @@ fun QuickTagScreen(app: App, onBack: () -> Unit) {
     var tags by remember { mutableStateOf<List<TagLink>>(emptyList()) }
     var choices by remember { mutableStateOf<List<String>>(emptyList()) }
     var newTag by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -73,13 +74,12 @@ fun QuickTagScreen(app: App, onBack: () -> Unit) {
     }
     val current = queue?.getOrNull(index)
 
+    LaunchedEffect(version) {
+        choices = withContext(Dispatchers.IO) { app.db.quickTags() }
+    }
     LaunchedEffect(version, current?.id) {
         val id = current?.id ?: return@LaunchedEffect
-        val (links, popular) = withContext(Dispatchers.IO) { app.db.tagsFor(id) to app.db.popularUserTags(12) }
-        tags = links
-        // The user's own frequent tags first, then the built-in situations.
-        val seen = HashSet<String>()
-        choices = (popular + SituationDictionary.groups.map { it.name }).filter { seen.add(TextNormalizer.surface(it)) }
+        tags = withContext(Dispatchers.IO) { app.db.tagsFor(id) }
     }
 
     fun change(block: () -> Unit) {
@@ -102,22 +102,62 @@ fun QuickTagScreen(app: App, onBack: () -> Unit) {
         }
     }
 
+    /** A typed tag joins the choices. Outside edit mode it is also put on the meme being shown. */
     fun addTyped() {
-        val id = current?.id ?: return
         val name = newTag.trim()
         if (name.isEmpty()) return
         newTag = ""
-        change { app.db.addTag(id, name, TagSource.USER) }
+        val id = current?.id
+        val tagImage = !editing && id != null
+        change {
+            if (tagImage) app.db.addTag(id!!, name, TagSource.USER)
+            app.db.addQuickTag(name)
+        }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(queue?.let { if (it.isEmpty()) "빠른 태깅" else "빠른 태깅 ${index + 1}/${it.size}" } ?: "빠른 태깅") },
+                title = {
+                    Text(
+                        when {
+                            editing -> "후보 편집"
+                            queue.isNullOrEmpty() -> "빠른 태깅"
+                            else -> "빠른 태깅 ${minOf(index + 1, queue!!.size)}/${queue!!.size}"
+                        }
+                    )
+                },
                 navigationIcon = { TextButton(onClick = onBack) { Text("목록") } },
+                actions = {
+                    TextButton(onClick = { editing = !editing; newTag = "" }) { Text(if (editing) "완료" else "후보 편집") }
+                },
             )
         },
     ) { padding ->
+        if (editing) {
+            Column(
+                Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "빠른 태깅에 버튼으로 나오는 후보입니다. 누르면 후보에서 뺍니다. " +
+                        "이미 짤에 단 태그는 그대로 남습니다.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TagInput(newTag, { newTag = it }, "새 후보 입력", ::addTyped)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    choices.forEach { name ->
+                        InputChip(
+                            selected = false,
+                            onClick = { change { app.db.removeQuickTag(name) } },
+                            label = { Text(name) },
+                            trailingIcon = { Text("×") },
+                        )
+                    }
+                }
+            }
+            return@Scaffold
+        }
         if (current == null) {
             Box(Modifier.padding(padding).fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
@@ -148,20 +188,9 @@ fun QuickTagScreen(app: App, onBack: () -> Unit) {
                     else "단 태그: " + mine.joinToString(", ") { it.name },
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = newTag,
-                        onValueChange = { newTag = it },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("직접 입력 (예: 퇴근, ?)") },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { addTyped() }),
-                    )
-                    Button(onClick = { addTyped() }) { Text("추가") }
-                }
+                TagInput(newTag, { newTag = it }, "직접 입력 (예: 퇴근, ?)", ::addTyped)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    // A typed tag that is not among the choices still shows up here, so it can be removed.
+                    // A tag on this meme that is no longer among the choices still shows, so it can be removed.
                     val extra = mine.map { it.name }.filter { name ->
                         choices.none { TextNormalizer.surface(it) == TextNormalizer.surface(name) }
                     }
@@ -180,5 +209,21 @@ fun QuickTagScreen(app: App, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TagInput(value: String, onValueChange: (String) -> Unit, hint: String, onAdd: () -> Unit) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            singleLine = true,
+            placeholder = { Text(hint) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onAdd() }),
+        )
+        Button(onClick = onAdd) { Text("추가") }
     }
 }

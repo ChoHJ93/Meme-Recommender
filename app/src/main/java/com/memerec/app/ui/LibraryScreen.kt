@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit, onQuickTag: () -> Unit) {
+fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit, onQuickTag: () -> Unit, onSimilar: () -> Unit) {
     val version by app.dataVersion.collectAsStateWithLifecycle()
     val progress by app.tagging.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
@@ -142,6 +142,7 @@ fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit, onQuick
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilterChip(selected = untaggedOnly, onClick = { untaggedOnly = !untaggedOnly }, label = { Text("태그 없는 짤") })
+                FilterChip(selected = false, onClick = onSimilar, label = { Text("비슷한 짤 찾기") })
                 Text("${images.size}장", style = MaterialTheme.typography.bodySmall)
             }
             busy?.let {

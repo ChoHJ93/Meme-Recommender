@@ -2,8 +2,10 @@ package com.memerec.app.data
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import com.memerec.matching.ImageHash
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -54,6 +56,31 @@ object ImageFiles {
         FileOutputStream(file).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 85, it) }
         bitmap.recycle()
         return file.absolutePath
+    }
+
+    /** Fingerprint for finding look-alike images, taken from the thumbnail. Null if it cannot be read. */
+    fun perceptualHash(thumbPath: String): String? {
+        val thumb = BitmapFactory.decodeFile(thumbPath) ?: return null
+        val w = thumb.width
+        val h = thumb.height
+        val pixels = IntArray(w * h)
+        thumb.getPixels(pixels, 0, w, 0, 0, w, h)
+        thumb.recycle()
+        // Average the brightness of each cell of a WIDTH x HEIGHT grid. Averaging whole cells (rather than
+        // sampling a few pixels) keeps the result stable across resolutions and re-compression.
+        val sums = LongArray(ImageHash.WIDTH * ImageHash.HEIGHT)
+        val counts = IntArray(sums.size)
+        for (y in 0 until h) {
+            val cy = y * ImageHash.HEIGHT / h
+            for (x in 0 until w) {
+                val p = pixels[y * w + x]
+                val cell = cy * ImageHash.WIDTH + x * ImageHash.WIDTH / w
+                sums[cell] += (((p shr 16) and 0xFF) * 299 + ((p shr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
+                counts[cell]++
+            }
+        }
+        val gray = IntArray(sums.size) { if (counts[it] == 0) 0 else (sums[it] / counts[it]).toInt() }
+        return ImageHash.differenceHash(gray)
     }
 
     /** Copies [input] to [target] (when given) and returns the SHA-256 of the content. */

@@ -83,7 +83,7 @@ class Importer(private val context: Context, private val db: Db) {
                     onProgress(++visited)
                     val old = known[docId]
                     if (old != null && old.size == size && old.modified == modified) {
-                        db.setState(old.imageId, ImageState.OK)
+                        db.markPresent(old.imageId)
                         continue
                     }
                     try {
@@ -105,7 +105,7 @@ class Importer(private val context: Context, private val db: Db) {
                 }
             }
         }
-        for ((docId, doc) in known) if (docId !in seen) db.setState(doc.imageId, ImageState.MISSING)
+        for ((docId, doc) in known) if (docId !in seen) db.markMissing(doc.imageId)
         db.touchSource(source.id)
         return ImportResult(added, duplicates, failed)
     }
@@ -117,15 +117,32 @@ class Importer(private val context: Context, private val db: Db) {
         db.removeSource(source.id)
     }
 
+    /** Takes an image off the list. The user's original file in a folder is never touched. */
     fun deleteImage(image: ImageRow) {
-        image.localPath?.let { File(it).delete() }
         image.thumb?.let { File(it).delete() }
-        db.deleteImage(image.id)
+        if (db.removeFromList(image.id)) image.localPath?.let { File(it).delete() }
+    }
+
+    /** Keeps [keep] and takes [others] off the list, moving their tags and use counts onto [keep]. */
+    fun keepOnly(keep: ImageRow, others: List<ImageRow>) {
+        for (other in others) {
+            db.mergeInto(keep.id, other.id)
+            deleteImage(other)
+        }
+    }
+
+    /** Fingerprints images added before look-alike detection existed. */
+    fun fillHashes() {
+        for ((id, thumb) in db.imagesWithoutPhash()) {
+            ImageFiles.perceptualHash(thumb)?.let { db.setPhash(id, it) }
+        }
     }
 
     private fun makeThumb(id: Long) {
         val row = db.image(id) ?: return
-        db.setThumb(id, ImageFiles.writeThumb(context, row))
+        val thumb = ImageFiles.writeThumb(context, row)
+        db.setThumb(id, thumb)
+        ImageFiles.perceptualHash(thumb)?.let { db.setPhash(id, it) }
     }
 
     private fun displayName(uri: Uri): String? =

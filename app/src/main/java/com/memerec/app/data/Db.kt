@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.memerec.matching.SituationDictionary
 import com.memerec.matching.TextNormalizer
 
 /** Where a tag on an image came from. Lower value = more trusted, shown first. */
@@ -22,6 +23,9 @@ object TagSource {
 object ImageState {
     const val OK = 0
     const val MISSING = 1
+
+    /** Taken off the list by the user. The row stays so a folder rescan does not bring the file back. */
+    const val REMOVED = 2
 }
 
 data class ImageRow(
@@ -45,7 +49,7 @@ data class SourceRow(val id: Long, val uri: String, val name: String, val lastSy
 
 data class KnownDoc(val imageId: Long, val size: Long, val modified: Long)
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes.db", null, 1) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes.db", null, 3) {
 
     init {
         // The app and the keyboard process read at the same time; WAL lets readers work during writes.
@@ -83,7 +87,8 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
                 favorite INTEGER NOT NULL DEFAULT 0,
                 use_count INTEGER NOT NULL DEFAULT 0,
                 last_used INTEGER NOT NULL DEFAULT 0,
-                added INTEGER NOT NULL DEFAULT 0)"""
+                added INTEGER NOT NULL DEFAULT 0,
+                phash TEXT)"""
         )
         db.execSQL("CREATE INDEX images_source_doc ON images(source_id, doc_id)")
         db.execSQL(
@@ -102,9 +107,29 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
                 PRIMARY KEY(image_id, tag_id))"""
         )
         db.execSQL("CREATE INDEX image_tags_tag ON image_tags(tag_id)")
+        createQuickTags(db)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) createQuickTags(db)
+        if (oldVersion < 3) db.execSQL("ALTER TABLE images ADD COLUMN phash TEXT")
+    }
+
+    /** The one-tap choices on the quick tagging screen. Starts as the built-in situations; the user edits it. */
+    private fun createQuickTags(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE quick_tags(
+                name TEXT NOT NULL,
+                norm TEXT NOT NULL PRIMARY KEY,
+                sort INTEGER NOT NULL)"""
+        )
+        SituationDictionary.groups.forEachIndexed { index, group ->
+            db.execSQL(
+                "INSERT OR IGNORE INTO quick_tags(name, norm, sort) VALUES(?,?,?)",
+                arrayOf<Any>(group.name, TextNormalizer.surface(group.name), index)
+            )
+        }
+    }
 
     // ---- sources ----
 
@@ -164,8 +189,73 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
         writableDatabase.execSQL("UPDATE images SET thumb=? WHERE id=?", arrayOf<Any>(path, id))
     }
 
-    fun setState(id: Long, state: Int) {
-        writableDatabase.execSQL("UPDATE images SET state=? WHERE id=?", arrayOf<Any>(state, id))
+    /** A file seen again in its folder. Does not undo a removal by the user. */
+    fun markPresent(id: Long) {
+        writableDatabase.execSQL(
+            "UPDATE images SET state=${ImageState.OK} WHERE id=? AND state=${ImageState.MISSING}", arrayOf<Any>(id)
+        )
+    }
+
+    /** A file no longer found in its folder. */
+    fun markMissing(id: Long) {
+        writableDatabase.execSQL(
+            "UPDATE images SET state=${ImageState.MISSING} WHERE id=? AND state=${ImageState.OK}", arrayOf<Any>(id)
+        )
+    }
+
+    /**
+     * Takes an image off the list. One that came from a folder is kept as a hidden row,
+     * otherwise the next folder scan would add the same file again. Returns true if the row is gone.
+     */
+    fun removeFromList(id: Long): Boolean {
+        val db = writableDatabase
+        db.delete("image_tags", "image_id=?", arrayOf(id.toString()))
+        db.execSQL(
+            "UPDATE images SET state=${ImageState.REMOVED}, thumb=NULL WHERE id=? AND source_id IS NOT NULL",
+            arrayOf<Any>(id)
+        )
+        return db.delete("images", "id=? AND source_id IS NULL", arrayOf(id.toString())) > 0
+    }
+
+    fun setPhash(id: Long, hash: String) {
+        writableDatabase.execSQL("UPDATE images SET phash=? WHERE id=?", arrayOf<Any>(hash, id))
+    }
+
+    /** (id, thumbnail path) of listed images that have no fingerprint yet. */
+    fun imagesWithoutPhash(): List<Pair<Long, String>> =
+        readableDatabase.rawQuery(
+            "SELECT id, thumb FROM images WHERE phash IS NULL AND thumb IS NOT NULL AND state<>${ImageState.REMOVED}",
+            null
+        ).use { c ->
+            val out = ArrayList<Pair<Long, String>>()
+            while (c.moveToNext()) out.add(c.getLong(0) to c.getString(1))
+            out
+        }
+
+    /** (id, fingerprint) of every listed image, newest first. */
+    fun phashes(): List<Pair<Long, String>> =
+        readableDatabase.rawQuery(
+            """SELECT id, phash FROM images WHERE phash IS NOT NULL AND state<>${ImageState.REMOVED}
+               ORDER BY added DESC, id DESC""",
+            null
+        ).use { c ->
+            val out = ArrayList<Pair<Long, String>>()
+            while (c.moveToNext()) out.add(c.getLong(0) to c.getString(1))
+            out
+        }
+
+    /** Moves what the user would lose by dropping [otherId] onto [keepId]: tags, favourite, use counts. */
+    fun mergeInto(keepId: Long, otherId: Long) {
+        // File-name tags describe the other file, not the picture, so they are not carried over.
+        for (tag in tagsFor(otherId)) if (tag.source != TagSource.FILE_NAME) addTag(keepId, tag.name, tag.source)
+        writableDatabase.execSQL(
+            """UPDATE images SET
+                 use_count = use_count + (SELECT use_count FROM images WHERE id=?2),
+                 last_used = MAX(last_used, (SELECT last_used FROM images WHERE id=?2)),
+                 favorite = MAX(favorite, (SELECT favorite FROM images WHERE id=?2))
+               WHERE id=?1""",
+            arrayOf<Any>(keepId, otherId)
+        )
     }
 
     fun setFavorite(id: Long, favorite: Boolean) {
@@ -180,10 +270,6 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
         writableDatabase.execSQL("UPDATE images SET tag_status=0 WHERE id=?", arrayOf<Any>(id))
     }
 
-    fun deleteImage(id: Long) {
-        writableDatabase.delete("images", "id=?", arrayOf(id.toString()))
-    }
-
     fun image(id: Long): ImageRow? =
         readableDatabase.rawQuery("SELECT $IMAGE_COLS FROM images i WHERE i.id=?", arrayOf(id.toString())).use {
             if (it.moveToFirst()) it.toImage() else null
@@ -191,7 +277,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
 
     /** Library listing. [query] matches tag names, OCR text and file names. */
     fun images(query: String, untaggedOnly: Boolean): List<ImageRow> {
-        val where = ArrayList<String>()
+        val where = arrayListOf("i.state<>${ImageState.REMOVED}")
         val args = ArrayList<String>()
         val q = TextNormalizer.surface(query)
         if (q.isNotEmpty()) {
@@ -205,7 +291,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
         }
         if (untaggedOnly) where.add("i.id NOT IN (SELECT image_id FROM image_tags WHERE hidden=0)")
         val sql = "SELECT $IMAGE_COLS FROM images i" +
-            (if (where.isEmpty()) "" else " WHERE " + where.joinToString(" AND ")) +
+            " WHERE " + where.joinToString(" AND ") +
             " ORDER BY i.added DESC, i.id DESC"
         return readableDatabase.rawQuery(sql, args.toTypedArray()).use { it.toImages() }
     }
@@ -224,18 +310,28 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
             null
         ).use { it.toImages() }
 
-    /** Names of the tags the user has typed most often. */
-    fun popularUserTags(limit: Int): List<String> =
-        readableDatabase.rawQuery(
-            """SELECT t.name FROM image_tags it JOIN tags t ON t.id=it.tag_id
-               WHERE it.source=${TagSource.USER} AND it.hidden=0
-               GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT $limit""",
-            null
-        ).use { c ->
+    fun quickTags(): List<String> =
+        readableDatabase.rawQuery("SELECT name FROM quick_tags ORDER BY sort", null).use { c ->
             val out = ArrayList<String>()
             while (c.moveToNext()) out.add(c.getString(0))
             out
         }
+
+    /** Puts [name] at the front of the quick tagging choices, unless it is already among them. */
+    fun addQuickTag(name: String) {
+        val display = name.trim()
+        val norm = TextNormalizer.surface(display)
+        if (norm.isEmpty()) return
+        writableDatabase.execSQL(
+            """INSERT OR IGNORE INTO quick_tags(name, norm, sort)
+               VALUES(?, ?, (SELECT IFNULL(MIN(sort), 0) - 1 FROM quick_tags))""",
+            arrayOf<Any>(display, norm)
+        )
+    }
+
+    fun removeQuickTag(name: String) {
+        writableDatabase.delete("quick_tags", "norm=?", arrayOf(TextNormalizer.surface(name)))
+    }
 
     /** Pair of (already tagged, total). */
     fun taggingCounts(): Pair<Int, Int> =
@@ -244,7 +340,7 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
         ).use { it.moveToFirst(); it.getInt(0) to it.getInt(1) }
 
     fun imageCount(): Int =
-        readableDatabase.rawQuery("SELECT COUNT(*) FROM images", null).use { it.moveToFirst(); it.getInt(0) }
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM images WHERE state<>${ImageState.REMOVED}", null).use { it.moveToFirst(); it.getInt(0) }
 
     // ---- tags ----
 
