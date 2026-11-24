@@ -153,7 +153,7 @@ fun DetailScreen(app: App, imageId: Long, onBack: () -> Unit) {
                     onValueChange = { newTag = it },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    placeholder = { Text("예: 퇴근, 배고파") },
+                    placeholder = { Text("예: 퇴근, 배고파, ?") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { addTag() }),
                 )

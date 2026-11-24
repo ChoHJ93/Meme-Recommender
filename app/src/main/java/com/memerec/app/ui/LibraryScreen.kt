@@ -59,7 +59,7 @@ import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit) {
+fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit, onQuickTag: () -> Unit) {
     val version by app.dataVersion.collectAsStateWithLifecycle()
     val progress by app.tagging.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
@@ -127,6 +127,7 @@ fun LibraryScreen(app: App, onOpen: (Long) -> Unit, onSetup: () -> Unit) {
                     enabled = busy == null,
                 ) { Text("사진 추가") }
                 OutlinedButton(onClick = { pickFolder.launch(null) }, enabled = busy == null) { Text("폴더 추가") }
+                OutlinedButton(onClick = onQuickTag) { Text("빠른 태깅") }
             }
             OutlinedTextField(
                 value = query,

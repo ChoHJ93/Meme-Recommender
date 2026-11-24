@@ -215,6 +215,28 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
             "SELECT $IMAGE_COLS FROM images i WHERE i.tag_status=0 AND i.state=0 ORDER BY i.id LIMIT $limit", null
         ).use { it.toImages() }
 
+    /** Images the user has not tagged by hand yet, newest first. Automatic tags do not count. */
+    fun imagesWithoutUserTag(): List<ImageRow> =
+        readableDatabase.rawQuery(
+            """SELECT $IMAGE_COLS FROM images i WHERE i.state=0 AND i.id NOT IN
+               (SELECT image_id FROM image_tags WHERE source=${TagSource.USER} AND hidden=0)
+               ORDER BY i.added DESC, i.id DESC""",
+            null
+        ).use { it.toImages() }
+
+    /** Names of the tags the user has typed most often. */
+    fun popularUserTags(limit: Int): List<String> =
+        readableDatabase.rawQuery(
+            """SELECT t.name FROM image_tags it JOIN tags t ON t.id=it.tag_id
+               WHERE it.source=${TagSource.USER} AND it.hidden=0
+               GROUP BY t.id ORDER BY COUNT(*) DESC, t.name LIMIT $limit""",
+            null
+        ).use { c ->
+            val out = ArrayList<String>()
+            while (c.moveToNext()) out.add(c.getString(0))
+            out
+        }
+
     /** Pair of (already tagged, total). */
     fun taggingCounts(): Pair<Int, Int> =
         readableDatabase.rawQuery(

@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.memerec.app.ui.DetailScreen
 import com.memerec.app.ui.LibraryScreen
+import com.memerec.app.ui.QuickTagScreen
 import com.memerec.app.ui.SetupScreen
 
 class MainActivity : ComponentActivity() {
@@ -25,16 +26,17 @@ class MainActivity : ComponentActivity() {
         val app = application as App
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                // Screen is "library", "setup" or "detail:<imageId>".
+                // Screen is "library", "setup", "quick" or "detail:<imageId>".
                 var screen by rememberSaveable { mutableStateOf(if (app.db.imageCount() == 0) "setup" else "library") }
                 BackHandler(enabled = screen != "library") { screen = "library" }
                 when {
                     screen == "setup" -> SetupScreen(app, onDone = { screen = "library" })
+                    screen == "quick" -> QuickTagScreen(app, onBack = { screen = "library" })
                     screen.startsWith("detail:") -> DetailScreen(
                         app, imageId = screen.removePrefix("detail:").toLong(), onBack = { screen = "library" },
                     )
                     else -> LibraryScreen(
-                        app, onOpen = { screen = "detail:$it" }, onSetup = { screen = "setup" },
+                        app, onOpen = { screen = "detail:$it" }, onSetup = { screen = "setup" }, onQuickTag = { screen = "quick" },
                     )
                 }
             }

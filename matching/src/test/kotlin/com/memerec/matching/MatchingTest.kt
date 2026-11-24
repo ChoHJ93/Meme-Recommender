@@ -62,6 +62,26 @@ class MatchingTest {
         assertEquals(listOf("슬픔"), hits("시험 망함ㅜㅜㅜ", "슬픔"))
     }
 
+    @Test fun symbolOnlyTags() {
+        assertEquals("?", TextNormalizer.surface("?"))
+        assertEquals("?", TextNormalizer.surface("???"))
+        assertEquals("?!", TextNormalizer.surface("?!"))
+        assertEquals(".", TextNormalizer.surface("..."))
+        assertEquals("", TextNormalizer.surface("   "))
+        // A tag with letters keeps only the letters, as before.
+        assertEquals("헐", TextNormalizer.surface("헐?"))
+
+        assertEquals(listOf("?"), hits("뭐라고?", "?"))
+        assertEquals(listOf("?"), hits("진짜???", "?"))
+        assertEquals(listOf("?"), hits("뭐?!", "?"))
+        assertEquals(listOf("..."), hits("음....", "..."))
+        assertTrue(hits("안녕하세요", "?").isEmpty())
+        assertTrue(hits("그래!", "?").isEmpty())
+        // Ordered by position together with word tags: the one nearest the cursor first.
+        assertEquals(listOf("배고파", "?"), hits("퇴근? 아 배고파", "?", "배고파"))
+        assertEquals(listOf("?", "배고파"), hits("아 배고파?", "?", "배고파"))
+    }
+
     @Test fun spacingDoesNotMatter() {
         assertEquals(listOf("집에가고싶다"), hits("아 집에 가고 싶다", "집에가고싶다"))
     }
