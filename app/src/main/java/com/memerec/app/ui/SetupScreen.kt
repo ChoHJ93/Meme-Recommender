@@ -41,6 +41,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun keyboardIsDefault(context: Context): Boolean =
+    Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+        ?.startsWith(context.packageName + "/") == true
+
 private fun keyboardEnabled(context: Context): Boolean {
     val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
     return imm.enabledInputMethodList.any { it.packageName == context.packageName }
@@ -52,6 +56,7 @@ fun SetupScreen(app: App, onDone: () -> Unit) {
     val context = LocalContext.current
     val version by app.dataVersion.collectAsStateWithLifecycle()
     var enabled by remember { mutableStateOf(keyboardEnabled(context)) }
+    var isDefault by remember { mutableStateOf(keyboardIsDefault(context)) }
     var sources by remember { mutableStateOf<List<SourceRow>>(emptyList()) }
     var access by remember { mutableStateOf<Map<Long, Boolean>>(emptyMap()) }
     var tryText by remember { mutableStateOf("") }
@@ -61,6 +66,7 @@ fun SetupScreen(app: App, onDone: () -> Unit) {
 
     LaunchedEffect(version) {
         enabled = keyboardEnabled(context)
+        isDefault = keyboardIsDefault(context)
         val (rows, ok) = withContext(Dispatchers.IO) {
             val rows = app.db.sources()
             rows to rows.associate { it.id to app.importer.hasAccess(it) }
@@ -73,7 +79,7 @@ fun SetupScreen(app: App, onDone: () -> Unit) {
             val s = Suggestions(context, app.db).forText(tryText)
             when {
                 tryText.isBlank() -> ""
-                s.images.isEmpty() -> "맞는 태그가 없습니다. 키보드에서는 최근에 쓴 짤이 대신 보입니다."
+                s.images.isEmpty() -> "맞는 태그가 없습니다. 키보드의 '짤' 화면에서는 최근에 쓴 짤이 대신 보입니다."
                 else -> "'${s.matchedTags.joinToString(", ")}' 태그로 짤 ${s.images.size}장을 추천합니다."
             }
         }
@@ -102,24 +108,33 @@ fun SetupScreen(app: App, onDone: () -> Unit) {
                         Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
                 }) { Text("키보드 설정 열기") }
-                OutlinedButton(onClick = { enabled = keyboardEnabled(context) }) { Text("다시 확인") }
+                OutlinedButton(onClick = {
+                    enabled = keyboardEnabled(context)
+                    isDefault = keyboardIsDefault(context)
+                }) { Text("다시 확인") }
             }
 
             HorizontalDivider()
-            Text("2. 쓰는 방법", style = MaterialTheme.typography.titleMedium)
+            Text("2. 기본 키보드로 고르기", style = MaterialTheme.typography.titleMedium)
             Text(
-                "평소 키보드로 글을 입력한 다음 짤추천 키보드로 바꾸면, 방금 쓴 글에 맞는 짤이 나옵니다. " +
-                    "짤을 누르면 보내고 원래 키보드로 돌아갑니다.\n\n" +
-                    "키보드를 바꾸는 방법은 기기마다 다릅니다. 화면 아래 내비게이션 바의 키보드 버튼을 누르거나, " +
-                    "Gboard는 지구본 키를 길게 누릅니다. 갤럭시에서 버튼이 보이지 않으면 " +
-                    "설정 > 일반 > 키보드 목록 및 기본값 > '내비게이션 바에 키보드 버튼 표시'를 켜세요."
+                if (isDefault) "짤추천 키보드가 기본 키보드입니다."
+                else "켜기만 해서는 쓰이지 않습니다. 아래 버튼으로 선택 창을 열고 '짤추천 키보드'의 '한국어'를 고르세요. " +
+                    "고른 뒤 '다시 확인'을 누르면 여기에 반영됩니다."
             )
-            OutlinedButton(onClick = {
+            OutlinedButton(enabled = enabled, onClick = {
                 (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).showInputMethodPicker()
             }) { Text("키보드 선택 창 열기") }
 
             HorizontalDivider()
-            Text("3. 여기서 먼저 해 보기", style = MaterialTheme.typography.titleMedium)
+            Text("3. 쓰는 방법", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "짤추천 키보드를 기본 키보드로 고르고 평소처럼 글을 입력하면, 방금 쓴 글에 맞는 짤이 " +
+                    "키 위쪽 줄에 나옵니다. 짤을 누르면 바로 보냅니다. " +
+                    "키 위쪽 줄의 그림 아이콘을 누르면 추천·최근·즐겨찾기 짤을 크게 볼 수 있습니다."
+            )
+
+            HorizontalDivider()
+            Text("4. 여기서 먼저 해 보기", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = tryText,
                 onValueChange = { tryText = it },

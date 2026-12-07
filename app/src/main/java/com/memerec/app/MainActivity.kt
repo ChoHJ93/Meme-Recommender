@@ -49,7 +49,6 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         val app = application as App
-        com.memerec.app.ime.HomeKeyboard.remember(this)
         app.mergeKeyboardUsage()
         app.startTagging()
     }

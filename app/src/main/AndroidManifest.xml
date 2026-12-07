@@ -8,6 +8,13 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <!-- Lets the keyboard find an installed voice input method to hand over to. -->
+    <queries>
+        <intent>
+            <action android:name="android.view.InputMethod" />
+        </intent>
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"
