@@ -8,6 +8,9 @@
         android:name="android.permission.INTERNET"
         tools:node="remove" />
 
+    <!-- Key press vibration at the strength chosen in the keyboard's settings. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- Lets the keyboard find an installed voice input method to hand over to. -->
     <queries>
         <intent>

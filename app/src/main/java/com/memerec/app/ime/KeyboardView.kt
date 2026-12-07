@@ -8,7 +8,8 @@ import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.util.TypedValue
-import android.view.HapticFeedbackConstants
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.view.MotionEvent
 import android.view.View
 import com.memerec.app.R
@@ -80,7 +81,9 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
     var holdMs = 300L
     var backspaceSpeed = TypingRules.SPEED_NORMAL
     var vibrate = true
-    var sound = false
+    /** 0 weak, 1 normal, 2 strong. */
+    var vibrateStrength = 1
+    var sound = true
     /** Shows the pressed letter enlarged above its key. */
     var preview = true
     /** Draws each key's long-press character in its corner. */
@@ -132,6 +135,7 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
     private var cursorPointer = NO_POINTER
 
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val vibrator = context.getSystemService(Vibrator::class.java)
 
     private val gap = dp(2.5f)
     private val radius = dp(6f)
@@ -421,8 +425,16 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         }
     }
 
+    /** Vibrates by itself, because haptic feedback through the view has no strength to choose. The system still
+     *  counts it as touch feedback and mutes it when the system's touch vibration is off. */
+    private fun buzz() {
+        if (!vibrate) return
+        val (ms, amplitude) = BUZZES[vibrateStrength.coerceIn(0, BUZZES.lastIndex)]
+        vibrator?.vibrate(VibrationEffect.createOneShot(ms, amplitude))
+    }
+
     private fun feedback(key: Key) {
-        if (vibrate) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        buzz()
         if (sound) {
             val effect = when (key.kind) {
                 KeyKind.BACKSPACE -> AudioManager.FX_KEYPRESS_DELETE
@@ -455,7 +467,7 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
             key.kind == KeyKind.SPACE -> when (spaceHold) {
                 SPACE_HOLD_CURSOR -> Runnable {
                     startCursor(pointer, touch)
-                    if (vibrate) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    buzz()
                     redraw()
                 }
                 SPACE_HOLD_VOICE -> Runnable {
@@ -570,6 +582,8 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         const val SPACE_HOLD_NONE = 2
         private const val NO_POINTER = -1
         private const val SOUND_VOLUME = 0.5f
+        /** Length in milliseconds and amplitude (1 to 255) of a key press vibration: weak, normal, strong. */
+        private val BUZZES = listOf(8L to 60, 12L to 130, 20L to 255)
         /** How far a finger must travel sideways before it counts as a swipe. */
         private const val SWIPE_DP = 36f
         private const val VOWEL_SWIPE_DP = 20f

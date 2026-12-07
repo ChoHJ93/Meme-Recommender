@@ -250,6 +250,7 @@ private fun KeyboardSettingsScreen(app: App, start: String, onClose: () -> Unit)
             Group("터치 피드백")
             SwitchRow(options, Pref.SOUND, "소리")
             SwitchRow(options, Pref.VIBRATE, "진동")
+            ChoiceRow(options, Pref.VIBRATE_STRENGTH, "진동 세기", STRENGTH_CHOICES)
             SwitchRow(options, Pref.PREVIEW, "문자 미리보기")
             HorizontalDivider(Modifier.padding(vertical = 8.dp))
             SwitchRow(
@@ -563,6 +564,7 @@ private val GESTURE_CHOICES = listOf("0" to "사용 안 함", "1" to "커서 제
 private val SPACE_HOLD_CHOICES = listOf("0" to "커서 이동", "1" to "음성 입력", "2" to "사용 안 함")
 private val LANGUAGE_CHOICES = listOf("0" to "언어 버튼", "1" to "스페이스 키 살짝 밀기")
 private val SPEED_CHOICES = listOf("0" to "느리게", "1" to "보통", "2" to "빠르게")
+private val STRENGTH_CHOICES = listOf("0" to "약하게", "1" to "보통", "2" to "강하게")
 
 private fun numberRowSummary(values: KeyboardSettings): String {
     val on = listOfNotNull(

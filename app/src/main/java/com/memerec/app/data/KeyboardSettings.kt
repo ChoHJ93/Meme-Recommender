@@ -18,8 +18,10 @@ enum class Pref(val key: String, val default: String) {
     HOLD_MS("hold_ms", "300"),
     /** 0 slow, 1 normal, 2 fast. */
     BACKSPACE_SPEED("backspace_speed", "1"),
-    SOUND("sound", "0"),
+    SOUND("sound", "1"),
     VIBRATE("vibrate", "1"),
+    /** 0 weak, 1 normal, 2 strong. */
+    VIBRATE_STRENGTH("vibrate_strength", "1"),
     PREVIEW("preview", "1"),
     /** 0 moves the cursor, 1 starts voice input, 2 does nothing. */
     SPACE_HOLD("space_hold", "0"),

@@ -609,6 +609,7 @@ class MemeKeyboardService : InputMethodService() {
         keyboard.holdMs = settings.int(Pref.HOLD_MS).toLong()
         keyboard.backspaceSpeed = settings.int(Pref.BACKSPACE_SPEED)
         keyboard.vibrate = settings.on(Pref.VIBRATE)
+        keyboard.vibrateStrength = settings.int(Pref.VIBRATE_STRENGTH)
         keyboard.sound = settings.on(Pref.SOUND)
         // A password must not be readable over someone's shoulder.
         keyboard.preview = settings.on(Pref.PREVIEW) && !passwordField
