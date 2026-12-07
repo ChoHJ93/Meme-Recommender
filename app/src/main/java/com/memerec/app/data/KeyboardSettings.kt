@@ -49,8 +49,10 @@ enum class Pref(val key: String, val default: String) {
     ONE_HAND_SIDE("one_hand_side", "right"),
     /** The symbols of the full stop key stay open after the finger lifts. */
     SYMBOLS_STAY("symbols_stay", "1"),
-    /** The Korean keys: qwerty or cheonjiin. */
+    /** The Korean keys: qwerty, danmoeum, cheonjiin, cheonjiin_plus, naratgeul, naratgeul_center, vega, vega_center, moakey_one or moakey_two. */
     KOREAN_LAYOUT("korean_layout", "qwerty"),
+    /** The English keys: qwerty, qwertz, azerty or keypad (3x4). */
+    ENGLISH_LAYOUT("english_layout", "qwerty"),
     /** Reads each typed key aloud. */
     READ_ALOUD("read_aloud", "0"),
     /** The voice keyboard the microphone button hands over to: empty for the first one found, "none", or its id. */

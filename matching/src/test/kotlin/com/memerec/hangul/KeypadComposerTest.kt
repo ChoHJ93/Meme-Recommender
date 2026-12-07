@@ -5,11 +5,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-class CheonjiinComposerTest {
+class KeypadComposerTest {
 
     /** Types [keys]; a space ends the composition, as the space bar does on the keypad. */
-    private fun type(keys: String): String {
-        val composer = CheonjiinComposer()
+    private fun type(keys: String, rules: KeypadRules = KeypadRules.CHEONJIIN): String {
+        val composer = KeypadComposer(rules)
         val text = StringBuilder()
         for (key in keys) {
             if (key == ' ') {
@@ -75,7 +75,7 @@ class CheonjiinComposerTest {
 
     @Test
     fun backspaceTakesBackOneStroke() {
-        val composer = CheonjiinComposer()
+        val composer = KeypadComposer(KeypadRules.CHEONJIIN)
         "ㅇㅣㆍ".forEach { composer.input(it) }
         assertEquals("아", composer.composing)
         composer.backspace()
@@ -85,6 +85,68 @@ class CheonjiinComposerTest {
         composer.backspace()
         assertEquals("", composer.composing)
         assertFalse(composer.backspace())
+    }
+
+    @Test
+    fun aPauseAllowsTheSameConsonantTwice() {
+        val composer = KeypadComposer(KeypadRules.CHEONJIIN)
+        val text = StringBuilder()
+        "ㅇㅣㆍㄴ".forEach { text.append(composer.input(it)) }
+        composer.pause()
+        "ㄴㆍㆍㅣㅇ".forEach { text.append(composer.input(it)) }
+        assertEquals("안녕", text.append(composer.composing).toString())
+    }
+
+    @Test
+    fun aKeyForEveryConsonantNeedsNoCycling() {
+        val rules = KeypadRules.STROKES_ONLY
+        assertEquals("안녕", type("ㅇㅣㆍㄴㄴㆍㆍㅣㅇ", rules))
+        assertEquals("까치", type("ㄲㅣㆍㅊㅣ", rules))
+        // A swipe on a 모아키 consonant gives a whole vowel, and strokes go on from it.
+        assertEquals("가", type("ㄱㅏ", rules))
+        assertEquals("개", type("ㄱㅏㅣ", rules))
+        assertEquals("과", type("ㄱㅗㅣㆍ", rules))
+    }
+
+    @Test
+    fun vegaKeysHoldTwoLetters() {
+        val rules = KeypadRules.VEGA
+        assertEquals("한글", type("ㅇㅇㅏㄴㄱㅣㅣㄴㄴ", rules))
+        assertEquals("퇴근", type("ㄷㄷㅗㅣㄱㅣㅣㄴ", rules))
+        assertEquals("얘", type("ㅇㅏㅏㅣ", rules))
+        assertEquals("의", type("ㅇㅣㅣㅣ", rules))
+        assertEquals("왜", type("ㅇㅗㅏㅣ", rules))
+        assertEquals("웨", type("ㅇㅜㅓㅣ", rules))
+        assertEquals("쌀", type("ㅁㅁㅁㅏㄴㄴ", rules))
+    }
+
+    @Test
+    fun naratgeulAddsStrokesAndDoubles() {
+        val rules = KeypadRules.NARATGEUL
+        assertEquals("한글", type("ㅇ+ㅏㄴㄱㅡㄹ", rules))
+        assertEquals("퇴근", type("ㄴ++ㅗㅣㄱㅡㄴ", rules))
+        assertEquals("짜장면", type("ㅅ+*ㅏㅅ+ㅏㅇㅁㅏㅏ+ㄴ", rules))
+        assertEquals("우유", type("ㅇㅗㅗㅇㅗㅗ+", rules))
+        assertEquals("예", type("ㅇㅏㅏ+ㅣ", rules))
+        assertEquals("워", type("ㅇㅗㅗㅏㅏ", rules))
+        assertEquals("각가", type("ㄱㅏㄱㄱㅏ", rules))
+        // Taking back the stroke of ㅑ leaves ㅏ.
+        val composer = KeypadComposer(rules)
+        "ㅇㅏ+".forEach { composer.input(it) }
+        assertEquals("야", composer.composing)
+        composer.backspace()
+        assertEquals("아", composer.composing)
+    }
+
+    @Test
+    fun danmoeumDoublesByPressingTwice() {
+        val rules = KeypadRules.DANMOEUM
+        assertEquals("야구", type("ㅇㅏㅏㄱㅜ", rules))
+        assertEquals("예", type("ㅇㅔㅔ", rules))
+        assertEquals("있어요", type("ㅇㅣㅅㅅㅇㅓㅇㅗㅗ", rules))
+        assertEquals("과", type("ㄱㅗㅏ", rules))
+        assertEquals("퇴근", type("ㅌㅗㅣㄱㅡㄴ", rules))
+        assertEquals("안녕", type("ㅇㅏㄴㄴㅓㅓㅇ", rules))
     }
 
     @Test

@@ -26,6 +26,28 @@ class KeyLayoutsTest {
     }
 
     @Test
+    fun everyRowOfAKeypadIsAsWideAsTheOthers() {
+        val korean = listOf("danmoeum", "cheonjiin", "cheonjiin_plus", "naratgeul", "naratgeul_center", "vega", "vega_center", "moakey_one", "moakey_two")
+        val layouts = korean.map { KeyLayouts.korean(false, true, SpaceRow(), it) } +
+            listOf("qwertz", "azerty", "keypad").map { KeyLayouts.english(false, true, SpaceRow(), it) }
+        for (rows in layouts) {
+            val widths = rows.drop(1).map { row -> row.sumOf { it.width.toDouble() } }
+            // The row of nine letters (ㅁㄴㅇㄹ, asdf) is the only short one.
+            assert(widths.all { it == 9.0 || Math.abs(it - widths.last()) < 0.001 }) { rows.map { row -> row.map { it.label } } }
+        }
+    }
+
+    @Test
+    fun keypadKeysGoToTheComposer() {
+        assertEquals('ㄱ', KeyLayouts.keypadKey("ㄱㅋ"))
+        assertEquals('ㆍ', KeyLayouts.keypadKey("ㆍ"))
+        assertEquals('+', KeyLayouts.keypadKey("획추가"))
+        assertEquals(null, KeyLayouts.keypadKey("4"))
+        assertEquals(null, KeyLayouts.keypadKey(".,?!"))
+        assert(KeyLayouts.swaps("ABC") && KeyLayouts.swaps(".,?!") && !KeyLayouts.swaps(".com"))
+    }
+
+    @Test
     fun spaceRowFollowsTheField() {
         assertEquals(listOf("!#1", "한/영", ",", " ", ".", "⏎"), bottom(KeyLayouts.korean(false, true, SpaceRow())))
         assertEquals(listOf("!#1", "한/영", " ", "⏎"), bottom(KeyLayouts.korean(false, true, SpaceRow(first = false, second = false))))

@@ -51,9 +51,11 @@ import com.memerec.app.data.Pref
 import com.memerec.app.data.Suggestions
 import com.memerec.app.data.UsageLog
 import com.memerec.app.ui.KeyboardSettingsActivity
-import com.memerec.hangul.CheonjiinComposer
+import com.memerec.hangul.KeypadComposer
+import com.memerec.hangul.KeypadRules
 import com.memerec.hangul.Dubeolsik
 import com.memerec.hangul.HangulComposer
+import com.memerec.typing.MultiTap
 import com.memerec.typing.TypingRules
 import java.io.File
 import java.io.FileOutputStream
@@ -115,21 +117,59 @@ class MemeKeyboardService : InputMethodService() {
     private val adapter = MemeAdapter { gridCellDp }
     private val stripAdapter = MemeAdapter { STRIP_DP }
 
-    /** The two-set composer, or the 천지인 one while that keypad is in use. */
+    /**
+     * What is being typed and can still change: Hangul from the two-set keys or from a keypad with
+     * [rules], or the character of a key that holds several. Only one of them holds text at a time.
+     */
     private class Composer {
         private val twoSet = HangulComposer()
-        private val keypad = CheonjiinComposer()
-        var useKeypad = false
-        val composing get() = if (useKeypad) keypad.composing else twoSet.composing
-        fun input(key: Char) = if (useKeypad) keypad.input(key) else twoSet.input(key)
-        fun backspace() = if (useKeypad) keypad.backspace() else twoSet.backspace()
+        private var keypad: KeypadComposer? = null
+        private val taps = MultiTap()
+        var rules: KeypadRules? = null
+            set(value) {
+                if (field === value) return
+                field = value
+                keypad = value?.let { KeypadComposer(it) }
+            }
+        private val hangul get() = keypad?.composing ?: twoSet.composing
+        val composing get() = hangul + taps.composing
+        /** On some keypads a space first ends the letter being built, so the same consonant can follow. */
+        val spaceBreaks get() = rules?.spaceBreaks == true && hangul.isNotEmpty()
+
+        fun input(key: Char): String {
+            val done = taps.composing
+            taps.clear()
+            return done + (keypad?.input(key) ?: twoSet.input(key))
+        }
+
+        /** A press of a key that holds [characters]. */
+        fun tap(characters: String): String {
+            val done = hangul
+            twoSet.clear()
+            keypad?.clear()
+            return done + taps.input(characters)
+        }
+
+        fun backspace(): Boolean {
+            if (taps.composing.isEmpty()) return keypad?.backspace() ?: twoSet.backspace()
+            taps.clear()
+            return true
+        }
+
+        /** After a wait the same key starts a new letter instead of changing the last one. */
+        fun pause() {
+            keypad?.pause()
+            taps.pause()
+        }
+
         fun clear() {
             twoSet.clear()
-            keypad.clear()
+            keypad?.clear()
+            taps.clear()
         }
     }
-
     private val composer = Composer()
+    private var lastKeyAt = 0L
     /** Words that offer a phrase when typed, as word to phrase. */
     private var shortcuts: Map<String, String> = emptyMap()
     /** The shortcut found before the cursor, as word to phrase. */
@@ -617,9 +657,9 @@ class MemeKeyboardService : InputMethodService() {
             return true
         }
         if (!korean) return false
-        if (composer.useKeypad) {
+        if (composer.rules != null) {
             finishComposing()
-            composer.useKeypad = false
+            composer.rules = null
         }
         val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
         val jamo = if (plain && keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z) {
@@ -733,28 +773,33 @@ class MemeKeyboardService : InputMethodService() {
         val connection = currentInputConnection ?: return
         val spaceAt = lastSpaceAt
         lastSpaceAt = 0L
-        val keypad = useKeypad()
-        if (keypad != composer.useKeypad) {
+        val rules = keypadRules()
+        if (rules !== composer.rules) {
             finishComposing()
-            composer.useKeypad = keypad
+            composer.rules = rules
         }
+        val now = SystemClock.uptimeMillis()
+        if (now - lastKeyAt > SAME_KEY_MS) composer.pause()
+        lastKeyAt = now
         when (key.kind) {
             KeyKind.TEXT -> if (text == KeyLayouts.EDIT_SYMBOLS && key.label == ".") {
                 openSettings("symbols")
             } else {
                 toolbarPinned = false
                 speak(text)
-                val jamo = if (composer.useKeypad) key.label in KeyLayouts.KEYPAD_KEYS else text.length == 1 && HangulComposer.isJamo(text[0])
-                if (jamo) compose(text[0]) else commitPlain(text)
+                val jamo = if (rules != null) KeyLayouts.keypadKey(text) else text.singleOrNull()?.takeIf { HangulComposer.isJamo(it) }
+                when {
+                    jamo != null -> compose { composer.input(jamo) }
+                    text == key.label && KeyLayouts.swaps(text) -> compose { composer.tap(text) }
+                    else -> commitPlain(text)
+                }
                 // While shift is held it stays on for every key.
                 if (shift == SHIFT_ONCE && !keyboard.shiftHeld) shift = SHIFT_OFF
                 applyAutoCapital()
             }
-            // On the keypad a space first ends the letter being built, so the same consonant can follow.
-            KeyKind.SPACE -> if (composer.useKeypad && composer.composing.isNotEmpty()) {
+            KeyKind.SPACE -> if (composer.spaceBreaks) {
                 finishComposing()
             } else {
-                val now = SystemClock.uptimeMillis()
                 // The text before the cursor is only looked at here, never kept.
                 val period = settings.on(Pref.DOUBLE_SPACE_PERIOD) && mayRead && searchQuery == null && now - spaceAt < DOUBLE_SPACE_MS &&
                     TypingRules.doubleSpaceMakesPeriod(connection.getTextBeforeCursor(2, 0) ?: "")
@@ -809,12 +854,13 @@ class MemeKeyboardService : InputMethodService() {
             KeyKind.SYMBOL_PAGE -> symbolPage = 1 - symbolPage
             KeyKind.LETTERS -> mode = MODE_LETTERS
             KeyKind.LANGUAGE -> switchLanguage()
+            KeyKind.GAP -> {}
         }
         updateKeys()
     }
 
-    /** True while the Korean keys are the 천지인 keypad. */
-    private fun useKeypad() = korean && mode == MODE_LETTERS && settings[Pref.KOREAN_LAYOUT] == "cheonjiin"
+    /** How the keys on screen make Hangul, or null for the two-set keys and for other languages. */
+    private fun keypadRules() = if (korean && mode == MODE_LETTERS) KeyLayouts.rules(settings[Pref.KOREAN_LAYOUT]) else null
 
     /** Puts the phrase of the shortcut in place of its word. */
     private fun useShortcut() {
@@ -871,15 +917,18 @@ class MemeKeyboardService : InputMethodService() {
 
     // What is typed goes to the app's field, or to the emoji search words while searching.
 
-    private fun compose(jamo: Char) {
+    private fun compose(jamo: Char) = compose { composer.input(jamo) }
+
+    /** [input] gives a key to the composer and returns the text that is finished. */
+    private fun compose(input: () -> String) {
         searchQuery?.let {
-            it.append(composer.input(jamo))
+            it.append(input())
             showSearch()
             return
         }
         val connection = currentInputConnection ?: return
         connection.beginBatchEdit()
-        val done = composer.input(jamo)
+        val done = input()
         if (done.isNotEmpty()) connection.commitText(done, 1)
         connection.setComposingText(composer.composing, 1)
         connection.endBatchEdit()
@@ -964,18 +1013,16 @@ class MemeKeyboardService : InputMethodService() {
             FieldKind.EMAIL -> SpaceRow(field, settings.on(Pref.EMAIL_PERIOD), settings.on(Pref.EMAIL_COM), periodSymbols)
             FieldKind.URL -> SpaceRow(field, settings.on(Pref.URL_PERIOD), settings.on(Pref.URL_WWW_COM), periodSymbols)
         }
-        val keypad = useKeypad()
-        val layout = listOf(mode, symbolPage, korean, shifted, numberRow, space, keypad)
+        val koreanKeys = settings[Pref.KOREAN_LAYOUT]
+        val englishKeys = settings[Pref.ENGLISH_LAYOUT]
+        val layout = listOf(mode, symbolPage, korean, shifted, numberRow, space, koreanKeys, englishKeys)
+        keyboard.swipeVowels = korean && mode == MODE_LETTERS && KeyLayouts.swipesVowels(koreanKeys)
         if (layout == shownLayout) return
         shownLayout = layout
         keyboard.rows = when (mode) {
             MODE_NUMBERS -> KeyLayouts.numberPad()
             MODE_SYMBOLS -> KeyLayouts.symbols(symbolPage, if (korean) "가" else "abc", space)
-            else -> when {
-                keypad -> KeyLayouts.cheonjiin(space)
-                korean -> KeyLayouts.korean(shifted, numberRow, space)
-                else -> KeyLayouts.english(shifted, numberRow, space)
-            }
+            else -> if (korean) KeyLayouts.korean(shifted, numberRow, space, koreanKeys) else KeyLayouts.english(shifted, numberRow, space, englishKeys)
         }
         keyboard.shiftOn = shifted
         updateBodyHeight()
@@ -1350,6 +1397,8 @@ class MemeKeyboardService : InputMethodService() {
         private const val STRIP_DP = 44
         private const val ROW_DP = 50
         private const val DOUBLE_SPACE_MS = 700L
+        /** Pressing a key again within this time changes its letter; later it starts a new one. */
+        private const val SAME_KEY_MS = 1000L
         private const val SUGGEST_DELAY_MS = 150L
         private const val MODE_LETTERS = 0
         private const val MODE_SYMBOLS = 1

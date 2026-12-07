@@ -14,6 +14,9 @@ import android.view.View
 import com.memerec.app.R
 import com.memerec.typing.TypingRules
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 /**
  * Draws the keys and turns touches into key presses.
@@ -93,6 +96,9 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
     var gestures = false
     /** Swiping the space bar sideways changes the language. */
     var spaceSwipesLanguage = false
+
+    /** Lifting the finger away from a consonant key adds the vowel of that direction (모아키). */
+    var swipeVowels = false
 
     /** A pop-up with several rows stays open after the finger lifts, until a choice or another key is pressed. */
     var popupStays = false
@@ -186,6 +192,7 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         val pressed = touches.values.filter { !it.done }.map { it.placed }
         for (row in placed) for (p in row) {
             val key = p.key
+            if (key.kind == KeyKind.GAP) continue
             fill.color = when {
                 p in pressed || p === popup?.touch?.placed -> pressedColor
                 key.kind == KeyKind.SHIFT && shiftOn -> accentColor
@@ -210,8 +217,9 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
             // The letters are hidden while the keys act as a touch pad.
             if (cursorPointer != NO_POINTER && key.kind == KeyKind.TEXT) continue
             label.color = color
-            val letter = key.kind == KeyKind.TEXT && (key.label.length == 1 || key.label in KeyLayouts.KEYPAD_KEYS)
-            label.textSize = dp(if (letter) 20f else 14f) * fontScale
+            // Keys that hold several letters are written smaller, words (획추가) smaller still.
+            val size = if (key.kind != KeyKind.TEXT || key.label.length > 4) 14f else if (key.label.length > 2) 17f else 20f
+            label.textSize = dp(size) * fontScale
             canvas.drawText(key.label, r.centerX(), r.centerY() - (label.ascent() + label.descent()) / 2f, label)
             val hint = key.alt
             if (altHints && hint != null && hint.length == 1) {
@@ -274,7 +282,8 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         if (placed.isEmpty()) return null
         val row = placed[(y / (height.toFloat() / placed.size)).toInt().coerceIn(0, placed.size - 1)]
         // A touch in the side margin of a short row belongs to the nearest key.
-        return row.firstOrNull { x < it.rect.right } ?: row.lastOrNull()
+        val keys = row.filter { it.key.kind != KeyKind.GAP }
+        return keys.firstOrNull { x < it.rect.right } ?: keys.lastOrNull()
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -374,6 +383,11 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         if (live.size != 1 || shiftHeld) return
         val (pointer, touch) = live[0]
         val dx = touch.x - touch.startX
+        if (swipeVowels && touch.placed.key.kind == KeyKind.TEXT) {
+            // The finger is on its way to a vowel, not holding the key.
+            if (hypot(dx, touch.y - touch.startY) > dp(VOWEL_SWIPE_DP)) stopHold()
+            return
+        }
         if (abs(dx) < swipe || abs(dx) < 2 * abs(touch.y - touch.startY)) return
         if (touch.placed.key.kind == KeyKind.SPACE && spaceSwipesLanguage) {
             stopHold()
@@ -481,7 +495,15 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         stopHold()
         if (touch.done) return
         touch.done = true
-        onKey(touch.placed.key, touch.placed.key.label)
+        val key = touch.placed.key
+        onKey(key, key.label)
+        val dx = touch.x - touch.startX
+        val dy = touch.y - touch.startY
+        if (swipeVowels && key.kind == KeyKind.TEXT && key.label.length == 1 && key.label[0] in 'ㄱ'..'ㅎ' && hypot(dx, dy) > dp(VOWEL_SWIPE_DP)) {
+            // Eight directions, counted from the right and turning upwards.
+            val turn = (Math.toDegrees(atan2(-dy, dx).toDouble()) / 45.0).roundToInt().mod(8)
+            onKey(key, SWIPE_VOWELS[turn].toString())
+        }
     }
 
     // ---- pop-up ----
@@ -550,6 +572,9 @@ class KeyboardView(context: Context, colors: KeyboardColors, private val fontSca
         private const val SOUND_VOLUME = 0.5f
         /** How far a finger must travel sideways before it counts as a swipe. */
         private const val SWIPE_DP = 36f
+        private const val VOWEL_SWIPE_DP = 20f
+        /** The vowel of each swipe direction: right, up-right, up, up-left, left, down-left, down, down-right. */
+        private const val SWIPE_VOWELS = "ㅏㅣㅗㅡㅓㅣㅜㅡ"
         /** Finger travel for one cursor step. */
         private const val CURSOR_STEP_DP = 12f
     }

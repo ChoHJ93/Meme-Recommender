@@ -122,6 +122,7 @@ private fun KeyboardSettingsScreen(app: App, start: String, onClose: () -> Unit)
     when (screen) {
         "language" -> Page("언어 및 키보드 형식", back) {
             ChoiceRow(options, Pref.KOREAN_LAYOUT, "한국어", KOREAN_CHOICES)
+            ChoiceRow(options, Pref.ENGLISH_LAYOUT, "English", ENGLISH_CHOICES)
             ChoiceRow(options, Pref.LANGUAGE_SWIPE, "언어 변경 방법", LANGUAGE_CHOICES)
         }
         "input" -> Page("기타 입력 옵션", back) {
@@ -282,7 +283,12 @@ private fun KeyboardSettingsScreen(app: App, start: String, onClose: () -> Unit)
     }
 }
 
-private val KOREAN_CHOICES = listOf("qwerty" to "Qwerty", "cheonjiin" to "천지인")
+private val KOREAN_CHOICES = listOf(
+    "qwerty" to "Qwerty", "danmoeum" to "단모음", "cheonjiin" to "천지인", "cheonjiin_plus" to "천지인 플러스",
+    "naratgeul" to "나랏글", "naratgeul_center" to "나랏글(중앙)", "vega" to "베가", "vega_center" to "베가(중앙)",
+    "moakey_one" to "한손 모아키", "moakey_two" to "양손 모아키",
+)
+private val ENGLISH_CHOICES = listOf("qwerty" to "Qwerty", "qwertz" to "Qwertz", "azerty" to "Azerty", "keypad" to "3x4")
 
 private const val NOTICES = """이 앱은 다음 오픈소스를 사용합니다.
 
