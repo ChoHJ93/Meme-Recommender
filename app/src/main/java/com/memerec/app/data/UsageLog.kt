@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.File
 
 /**
- * The keyboard only reads the database. When a meme is sent it appends "imageId,time" here,
+ * The keyboard writes only its own settings and kept lists to the database. When a meme is sent it appends "imageId,time" here,
  * and the app folds the lines into the database the next time it starts.
  * Nothing the user typed is ever written.
  */

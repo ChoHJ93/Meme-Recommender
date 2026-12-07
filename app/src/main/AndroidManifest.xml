@@ -13,6 +13,10 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- Lets the keyboard find the device's speech engine for "read typed keys aloud". -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
@@ -32,6 +36,12 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Opened from the keyboard's toolbar and from the system's keyboard list. -->
+        <activity
+            android:name=".ui.KeyboardSettingsActivity"
+            android:exported="true"
+            android:label="@string/keyboard_settings" />
 
         <!-- The keyboard runs in its own process: it makes no network requests and loads no reporting tools. -->
         <service

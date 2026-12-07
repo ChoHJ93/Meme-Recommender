@@ -49,7 +49,7 @@ data class SourceRow(val id: Long, val uri: String, val name: String, val lastSy
 
 data class KnownDoc(val imageId: Long, val size: Long, val modified: Long)
 
-class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes.db", null, 3) {
+class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes.db", null, 5) {
 
     init {
         // The app and the keyboard process read at the same time; WAL lets readers work during writes.
@@ -108,11 +108,81 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
         )
         db.execSQL("CREATE INDEX image_tags_tag ON image_tags(tag_id)")
         createQuickTags(db)
+        createSettings(db)
+        createKept(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) createQuickTags(db)
         if (oldVersion < 3) db.execSQL("ALTER TABLE images ADD COLUMN phash TEXT")
+        if (oldVersion < 4) createSettings(db)
+        if (oldVersion < 5) createKept(db)
+    }
+
+    /**
+     * What the keyboard keeps besides its options: recently used emoji, pinned clipboard text, shortcuts and
+     * the symbol favourites. Resetting the options leaves these alone; each kind is cleared on its own.
+     */
+    private fun createKept(db: SQLiteDatabase) {
+        db.execSQL(
+            """CREATE TABLE kept(
+                kind TEXT NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL DEFAULT '',
+                at INTEGER NOT NULL,
+                PRIMARY KEY(kind, key))"""
+        )
+    }
+
+    // ---- what the keyboard keeps ----
+
+    /** The entries of [kind] as key to value, newest first. */
+    fun kept(kind: String): List<Pair<String, String>> =
+        readableDatabase.rawQuery("SELECT key, value FROM kept WHERE kind=? ORDER BY at DESC, rowid DESC", arrayOf(kind)).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0) to cursor.getString(1)) }
+        }
+
+    /** Adds or renews an entry. With [limit], only the newest [limit] entries of the kind stay. */
+    fun keep(kind: String, key: String, value: String = "", limit: Int = 0) {
+        val db = writableDatabase
+        db.execSQL(
+            "INSERT OR REPLACE INTO kept(kind, key, value, at) VALUES(?,?,?,?)",
+            arrayOf<Any>(kind, key, value, System.currentTimeMillis()),
+        )
+        if (limit > 0) {
+            db.execSQL(
+                "DELETE FROM kept WHERE kind=? AND key NOT IN (SELECT key FROM kept WHERE kind=? ORDER BY at DESC, rowid DESC LIMIT ?)",
+                arrayOf<Any>(kind, kind, limit),
+            )
+        }
+    }
+
+    fun dropKept(kind: String, key: String) {
+        writableDatabase.execSQL("DELETE FROM kept WHERE kind=? AND key=?", arrayOf<Any>(kind, key))
+    }
+
+    fun clearKept(kind: String) {
+        writableDatabase.execSQL("DELETE FROM kept WHERE kind=?", arrayOf<Any>(kind))
+    }
+
+    /** Keyboard options. A table rather than preferences because the keyboard runs in another process. */
+    private fun createSettings(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE settings(key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL)")
+    }
+
+    // ---- keyboard settings ----
+
+    fun settings(): Map<String, String> =
+        readableDatabase.rawQuery("SELECT key, value FROM settings", null).use { cursor ->
+            buildMap { while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1)) }
+        }
+
+    fun putSetting(key: String, value: String) {
+        writableDatabase.execSQL("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", arrayOf<Any>(key, value))
+    }
+
+    fun clearSettings() {
+        writableDatabase.execSQL("DELETE FROM settings")
     }
 
     /** The one-tap choices on the quick tagging screen. Starts as the built-in situations; the user edits it. */
@@ -449,6 +519,10 @@ class Db(context: Context) : SQLiteOpenHelper(context.applicationContext, "memes
     )
 
     companion object {
+        const val KEPT_EMOJI = "emoji"
+        const val KEPT_CLIP = "clip"
+        const val KEPT_SHORTCUT = "shortcut"
+        const val KEPT_SYMBOLS = "symbols"
         private const val IMAGE_COLS =
             "i.id, i.uri, i.local_path, i.mime, i.name, i.thumb, i.ocr, i.tag_status, i.state, i.favorite, i.use_count, i.last_used"
     }
