@@ -43,6 +43,8 @@ enum class Pref(val key: String, val default: String) {
     SIDE_LEFT("side_left", "0"),
     SIDE_RIGHT("side_right", "0"),
     BOTTOM("bottom", "0"),
+    /** The row under the keys with the voice input and hide keyboard buttons. Upright screen only. */
+    BOTTOM_BUTTONS("bottom_buttons", "1"),
     /** Step of the key letter size, 0 to 6; 2 is the usual size. */
     FONT_SIZE("font_size", "2"),
     /** Upright screen: 0 the usual keyboard, 1 the one-handed keyboard. */

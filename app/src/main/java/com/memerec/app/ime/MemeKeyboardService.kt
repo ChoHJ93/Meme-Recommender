@@ -396,7 +396,7 @@ class MemeKeyboardService : InputMethodService() {
         bottom.addView(iconButton(R.drawable.ic_kb_mic, "음성 입력") { startVoiceInput() })
         bottom.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
         bottom.addView(iconButton(R.drawable.ic_kb_hide, "키보드 숨기기") { requestHideSelf(0) })
-        if (!landscape) root.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
+        if (!landscape && settings.on(Pref.BOTTOM_BUTTONS)) root.addView(bottom, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(50)))
 
         // Space beside and under the keyboard: what a wide screen has to spare, the size options, and the
         // empty side of the one-handed keyboard.
@@ -1393,6 +1393,7 @@ class MemeKeyboardService : InputMethodService() {
         private const val ONE_HAND_EMPTY = 0.22f
         private val VIEW_PREFS = listOf(
             Pref.THEME, Pref.HIGH_CONTRAST, Pref.HEIGHT, Pref.SIDE_LEFT, Pref.SIDE_RIGHT, Pref.BOTTOM, Pref.FONT_SIZE,
+            Pref.BOTTOM_BUTTONS,
             Pref.MODE_PORTRAIT, Pref.ONE_HAND_SIDE,
         )
         private const val STRIP_DP = 44

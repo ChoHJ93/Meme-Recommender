@@ -226,6 +226,10 @@ private fun KeyboardSettingsScreen(app: App, start: String, onClose: () -> Unit)
             LinkRow("숫자키", numberRowSummary(options.values)) { screen = "numbers" }
             SwitchRow(options, Pref.ALT_HINTS, "보조 문자", "길게 눌러 입력할 수 있는 문자를 키에 표시합니다.")
             LinkRow("스페이스 키 스타일") { screen = "space" }
+            SwitchRow(
+                options, Pref.BOTTOM_BUTTONS, "하단 버튼 줄",
+                "키 아래에 음성 입력과 키보드 닫기 버튼을 둡니다. 끄면 키보드가 낮아지고, 음성 입력은 툴바의 ⋯ 안에 있습니다.",
+            )
         }
         "numbers" -> Page("숫자키", back) {
             SwitchRow(options, Pref.NUMBER_ROW_KO, "한국어")
